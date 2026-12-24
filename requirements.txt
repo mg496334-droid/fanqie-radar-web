@@ -1,0 +1,2 @@
+openpyxl>=3.0
+fanqie-radar @ git+https://github.com/WindXRan/fanqie-radar.git
