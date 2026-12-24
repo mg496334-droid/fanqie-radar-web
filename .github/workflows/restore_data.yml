@@ -1,0 +1,34 @@
+name: 还原压缩数据
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 拉取仓库代码
+        uses: actions/checkout@v4
+
+      - name: 解压已抓好的数据和缓存
+        run: |
+          set -e
+          gzip -dc data/today.json.gz > data/today.json
+          gzip -dc data/book_detail_cache.json.gz > data/book_detail_cache.json
+          if [ -f data/snapshots/snapshot_2026-12-24.json.gz ]; then
+            mkdir -p data/snapshots
+            gzip -dc data/snapshots/snapshot_2026-12-24.json.gz > data/snapshots/snapshot_2026-12-24.json
+          fi
+          python -c "import json; d=json.load(open('data/today.json')); c=json.load(open('data/book_detail_cache.json')); print(d['date'], len(d['books']), len(c))"
+
+      - name: 提交解压后的数据
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/
+          git diff --staged --quiet || git commit -m "chore: 还原已抓好的今日数据和详情缓存"
+          git push
