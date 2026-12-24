@@ -1,0 +1,60 @@
+# 番茄扫版工作台 · 每日自动扫榜更新（v1.1.0）
+# 与教程 YAML 的区别：
+#   1. 教程里的 `fanqie-radar-scrape` 会输出 4 个分散文件 fanqie_{male|female}_{new|read}_ranks_YYYYMMDD.json，
+#      每个分类只有前 10 名，且没有字数/标签/排名；教程用 find 随便挑“最新的 json”复制成 today.json，容易挑错文件。
+#      这里改为运行增强脚本 scripts/fanqie_scan.py：它复用 fanqie-radar 的字体解码，翻页取前 30 名，补齐字数/标签，
+#      直接写出 data/today.json、data/yesterday.json 和 data/snapshots/snapshot_YYYY-MM-DD.json。
+#   2. 去掉了 `|| true`：抓取失败时脚本以非 0 退出，Actions 会显示红色失败，不会悄悄提交空数据。
+name: 每日自动扫榜更新
+
+on:
+  schedule:
+    # UTC 00:30 = 北京时间每天早上 08:30（GitHub 定时任务可能延迟几分钟到几十分钟）
+    - cron: '30 0 * * *'
+  workflow_dispatch: # 允许在网页上随时手动点按钮立刻运行一次
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fanqie-daily-scrape
+  cancel-in-progress: false
+
+jobs:
+  scrape-and-update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90   # 首次全量（详情补全约 2187 本）本机实测约 43 分钟；第二天起有缓存，只需几分钟
+    steps:
+      - name: 拉取仓库代码
+        uses: actions/checkout@v4
+
+      - name: 配置 Python 环境
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: 安装依赖（fanqie-radar 字体解码 + openpyxl 导出 Excel）
+        run: |
+          pip install "git+https://github.com/WindXRan/fanqie-radar.git" openpyxl
+
+      - name: 抓取今日榜单、滚动昨日快照、生成日报
+        env:
+          TZ: Asia/Shanghai
+        run: |
+          python scripts/fanqie_scan.py --data-dir data --reports-dir reports --depth 30
+
+      - name: 自动提交最新数据回仓库
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/
+          git diff --staged --quiet || git commit -m "chore: 自动更新今日番茄扫榜快照"
+          git push
+
+      - name: 上传 Excel 日报（可在本次运行页面底部下载）
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fanqie-daily-report
+          path: reports/*.xlsx
+          if-no-files-found: ignore
